@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.log
+.env
+.env.*
+
+# Django
+media/
+staticfiles/
+
+# Migrations cache
+**/__pycache__/
+
+# Virtual environments
+venv/
+.env/
+
+# Node
+node_modules/
+.next/
+
+# Docker
+*.pid
+
+# Mac
+.DS_Store
