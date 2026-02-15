@@ -1,50 +1,43 @@
-from django.shortcuts import render
-
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework import status
 
 from dmd.models import Vmpp
+from dmd.serializers import Top5ResponseSerializer
 from dmd.services.residual import get_top5_for_vppid
 
 
 class Top5ResidualView(APIView):
-
-    def get(self, request):
-        vppid = request.query_params.get("vppid")
-        if not vppid:
-            return Response(
-                {"error": "vppid parameter required"},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
+    def get(self, request, vppid: str):
         try:
             vmpp = Vmpp.objects.select_related("dtinfo").get(vppid=vppid)
         except Vmpp.DoesNotExist:
-            return Response(
-                {"error": "VPPID not found"},
-                status=status.HTTP_404_NOT_FOUND,
-            )
+            return Response({"error": "VPPID not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        top5 = get_top5_for_vppid(vppid)
+        qs = get_top5_for_vppid(vppid=vppid, limit=5)
 
-        return Response({
+        payload = {
             "listing": {
                 "vppid": vmpp.vppid,
-                "name": vmpp.nm,
-                "dt": getattr(vmpp.dtinfo, "dt", None),
-                "pay_catcd": getattr(vmpp.dtinfo, "pay_catcd", None),
-                "dt_price": getattr(vmpp.dtinfo, "price", None),
+                "name": getattr(vmpp, "nm", None),
+                "dt": getattr(vmpp.dtinfo, "dt", None) if hasattr(vmpp, "dtinfo") else None,
+                "pay_catcd": getattr(vmpp.dtinfo, "pay_catcd", None) if hasattr(vmpp, "dtinfo") else None,
+                "dt_price": getattr(vmpp.dtinfo, "price", None) if hasattr(vmpp, "dtinfo") else None,
             },
             "top5": [
                 {
-                    "appid": r.appid,
-                    "product_name": r.product_name,
-                    "supplier": r.supplier_name,
-                    "purchase_price": r.purchase_price,
-                    "residual_profit_per_pack": r.residual_profit,
+                    "appid": row.appid,
+                    "product_name": row.product_name,
+                    "supplier": row.supplier_name,
+                    "purchase_price": row.purchase_price,
+                    "residual_profit_per_pack": row.residual_profit_per_pack,
                 }
-                for r in top5
-            ]
-        })
+                for row in qs
+            ],
+        }
+
+        serializer = Top5ResponseSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
 
