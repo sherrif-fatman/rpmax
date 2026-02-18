@@ -33,6 +33,7 @@ class StgAmppType(StgBase):
     appid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     vppid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     apid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+    legal_catcd = models.CharField(max_length=4, null=True, blank=True)
 
     class Meta:
         db_table = "stg_ampp_type"
@@ -62,4 +63,31 @@ class StgSupplier(StgBase):
     class Meta:
         db_table = "stg_supplier"
 
+class StgGtin(StgBase):
+    amppid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+    gtin = models.CharField(max_length=20, null=True, blank=True, db_index=True)
+    startdt = models.DateField(null=True, blank=True)
+    enddt = models.DateField(null=True, blank=True)
 
+    class Meta:
+        db_table = "stg_gtin"
+        indexes = [
+            models.Index(fields=["amppid"]),
+            models.Index(fields=["gtin"]),
+        ]
+
+
+class StgDtInfoMonthly(StgBase):
+    vppid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+
+    # Force-populated month for the upload (YYYY-MM-01)
+    dt_month = models.DateField(db_index=True)
+
+    price_raw = models.CharField(max_length=64, null=True, blank=True)
+
+    class Meta:
+        db_table = "stg_dt_info_monthly"
+        indexes = [
+            models.Index(fields=["vppid", "dt_month"]),
+            models.Index(fields=["dt_month"]),
+        ]

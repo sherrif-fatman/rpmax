@@ -1,7 +1,9 @@
+#docker compose exec backend python manage.py import_dmd_xls /app/data --truncate
+
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Iterable, Optional, Tuple
+from typing import Any, Dict, Iterable, Optional
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -14,6 +16,7 @@ from dmd.models import (
     StgPriceInfoType,
     StgAmpType,
     StgSupplier,
+    StgGtin,
 )
 
 # Sheet name -> (Model, key extraction mapping)
@@ -21,10 +24,11 @@ from dmd.models import (
 SHEET_MAP = {
     "DtInfo": (StgDtInfo, {"vppid": "VPPID", "price_raw": "PRICE"}),
     "VMPP": (StgVmpp, {"vppid": "VPPID", "vpid": "VPID"}),
-    "AmppType": (StgAmppType, {"appid": "APPID", "vppid": "VPPID", "apid": "APID"}),
+    "AmppType": (StgAmppType, {"appid": "APPID", "vppid": "VPPID", "apid": "APID", "legal_catcd": "LEGAL_CATCD"}),
     "PriceInfoType": (StgPriceInfoType, {"appid": "APPID", "price_raw": "PRICE", "pricedt": "PRICEDT"}),
     "AmpType": (StgAmpType, {"apid": "APID", "suppcd": "SUPPCD"}),
     "Supplier": (StgSupplier, {"cd": "CD", "desc": "DESC"}),
+    "GTIN": (StgGtin, {"amppid": "AMPPID", "gtin": "GTIN", "startdt": "STARTDT", "enddt": "ENDDT"}),
 }
 
 
@@ -97,8 +101,7 @@ class Command(BaseCommand):
 
         if not imported_any:
             raise CommandError(
-                "No relevant sheets found in any workbook. Expected one of: "
-                + ", ".join(SHEET_MAP.keys())
+                "No relevant sheets found in any workbook. Expected one of: " + ", ".join(SHEET_MAP.keys())
             )
 
         self.stdout.write(self.style.SUCCESS("\n✅ Import complete. Running validation..."))
@@ -117,6 +120,7 @@ class Command(BaseCommand):
         StgPriceInfoType.objects.all().delete()
         StgAmpType.objects.all().delete()
         StgSupplier.objects.all().delete()
+        StgGtin.objects.all().delete()
         self.stdout.write(self.style.WARNING("🧹 Truncated staging tables."))
 
     def _import_sheet(
@@ -138,11 +142,13 @@ class Command(BaseCommand):
             return
 
         headers = [_norm_header(h) for h in header_row]
+        self.stdout.write(f"  🧾 {sheet_name} headers: {headers}")
         idx_map = _header_index(headers)
 
         # Ensure required columns exist
         missing = []
         col_idx: Dict[str, int] = {}
+
         for model_field, col_name in field_map.items():
             i = idx_map.get(col_name.lower())
             if i is None:
@@ -152,11 +158,9 @@ class Command(BaseCommand):
 
         if missing:
             self.stdout.write(
-                self.style.WARNING(
-                    f"  ⚠️ {sheet_name}: missing columns {missing}. "
-                    "This usually means the header names differ slightly."
-                )
+                self.style.WARNING(f"  ⚠️ {sheet_name}: missing required columns {missing}. Skipping this sheet.")
             )
+            return  # stop importing this sheet entirely
 
         to_create = []
         row_num = 1  # header is row 1 in Excel
@@ -178,9 +182,17 @@ class Command(BaseCommand):
             # Extract mapped fields (if present)
             for model_field, i in col_idx.items():
                 val = row[i] if i < len(row) else None
-                # Let Django handle Decimal/Date parsing if possible; else store None
-                if model_field in ("vppid", "vpid", "appid", "apid", "suppcd", "cd", "desc", "price_raw"):
+
+                if model_field == "legal_catcd":
+                    s = _to_str(val)
+                    kwargs[model_field] = s.zfill(4) if s else None
+
+                elif model_field in (
+                    "vppid", "vpid", "appid", "apid", "suppcd", "cd", "desc",
+                    "price_raw", "amppid", "gtin"
+                ):
                     kwargs[model_field] = _to_str(val)
+
                 else:
                     kwargs[model_field] = val
 
@@ -204,6 +216,7 @@ class Command(BaseCommand):
             "PriceInfoType": StgPriceInfoType.objects.count(),
             "AmpType": StgAmpType.objects.count(),
             "Supplier": StgSupplier.objects.count(),
+            "GTIN": StgGtin.objects.count(),
         }
         self.stdout.write(f"\nRow counts: {counts}")
 
@@ -228,12 +241,17 @@ class Command(BaseCommand):
             suppcd__in=StgSupplier.objects.values_list("cd", flat=True)
         ).count()
 
+        gtin_ampp_orphans = StgGtin.objects.exclude(amppid__isnull=True).exclude(
+            amppid__in=StgAmppType.objects.values_list("appid", flat=True)
+        ).count()
+
         self.stdout.write("\nOrphan counts (join health):")
         self.stdout.write(f"  DtInfo.VPPID not in VMPP.VPPID: {dtinfo_vpp_orphans}")
         self.stdout.write(f"  AmppType.VPPID not in VMPP.VPPID: {ampp_vpp_orphans}")
         self.stdout.write(f"  PriceInfoType.APPID not in AmppType.APPID: {price_app_orphans}")
         self.stdout.write(f"  AmpType.APID not in AmppType.APID: {amp_apid_orphans}")
         self.stdout.write(f"  AmpType.SUPPCD not in Supplier.CD: {supplier_orphans}")
+        self.stdout.write(f"  GTIN.AMPPID not in AmppType.APPID: {gtin_ampp_orphans}")
 
         # Null rates for key fields
         def null_rate(model, field: str) -> float:
@@ -253,4 +271,9 @@ class Command(BaseCommand):
         self.stdout.write(f"  AmpType.apid: {null_rate(StgAmpType, 'apid'):.2%}")
         self.stdout.write(f"  AmpType.suppcd: {null_rate(StgAmpType, 'suppcd'):.2%}")
         self.stdout.write(f"  Supplier.cd: {null_rate(StgSupplier, 'cd'):.2%}")
+        self.stdout.write(f"  GTIN.amppid: {null_rate(StgGtin, 'amppid'):.2%}")
+        self.stdout.write(f"  GTIN.gtin: {null_rate(StgGtin, 'gtin'):.2%}")
+
+
+        
 

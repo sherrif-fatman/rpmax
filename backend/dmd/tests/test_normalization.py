@@ -1,3 +1,5 @@
+#docker compose exec backend python manage.py test dmd
+
 from decimal import Decimal
 from django.test import TestCase
 from dmd.models import Supplier, Amp, Vmpp, DtInfo, Ampp, Price

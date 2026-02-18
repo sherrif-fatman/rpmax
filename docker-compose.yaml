@@ -51,6 +51,7 @@ services:
   frontend:
     build: ./frontend
     environment:
+      DJANGO_API_BASE_URL: http://backend:8000
       # Frontend calling backend API from the browser (host machine)
       NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
       # WebSocket base (host machine)

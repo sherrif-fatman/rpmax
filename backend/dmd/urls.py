@@ -1,6 +1,18 @@
 from django.urls import path
-from .views import Top5ResidualView
+from dmd.views import Top5ResidualView, VmppOptionsView, VmppDtHistoryView, Top30ResidualView, ConcessionsView
 
 urlpatterns = [
-    path("rp/top5/", Top5ResidualView.as_view(), name="rp-top5"),
+    path("rp/vmpp/options", VmppOptionsView.as_view()),
+    path("rp/vmpp/<str:vppid>/top5", Top5ResidualView.as_view()),
+    path("rp/vmpp/<str:vppid>/dt-history", VmppDtHistoryView.as_view()),
+    path("rp/top30", Top30ResidualView.as_view()),
+    path("rp/concessions", ConcessionsView.as_view()),
+
+    path("rp/vmpp/options/", VmppOptionsView.as_view()),
+    path("rp/vmpp/<str:vppid>/top5/", Top5ResidualView.as_view()),
+    path("rp/vmpp/<str:vppid>/dt-history/", VmppDtHistoryView.as_view()),
+    path("rp/top30/", Top30ResidualView.as_view()),
+    path("rp/concessions/", ConcessionsView.as_view()),
 ]
+
+

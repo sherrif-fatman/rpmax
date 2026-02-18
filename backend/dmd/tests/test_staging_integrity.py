@@ -1,3 +1,5 @@
+#docker compose exec backend python manage.py test dmd
+
 from django.test import TestCase
 from dmd.models import (
     StgDtInfo, StgVmpp, StgAmppType, StgPriceInfoType, StgAmpType, StgSupplier
