@@ -62,6 +62,39 @@ export type DtListingMeta = {
     purchasePerPack: number;      // pounds as number
     residualPerPack: number;      // pounds as number
   };
+
+  export type DtSeriesPoint = {
+    month: string; // "YYYY-MM-DD"
+    dt_price_pence: number | null;
+    concession_price_pence: number | null;
+    effective_price_pence: number | null;
+    uplift_pence: number | null;
+    is_concession: boolean;
+  };
+  
+  export type DtSeriesStats = {
+    window_months: number;
+    months_with_data: number;
+  
+    avg_dt_price_pence: number | null;
+    avg_effective_price_pence: number | null;
+  
+    concession_months: number;
+    pct_months_concession: number;
+  
+    peak_uplift_pence: number;
+    last_concession_month: string | null;
+  
+    volatility_score: number;
+  };
+  
+  export type DtSeriesResponse = {
+    vppid: string;
+    months: number;
+    month_end: string; // "YYYY-MM-DD"
+    points: DtSeriesPoint[];
+    stats: DtSeriesStats;
+  };
     
   export type DtHistoryPoint = { month: string; price_pence: number };
   export type DtHistoryResponse = { vppid: string; months: number; points: DtHistoryPoint[] };

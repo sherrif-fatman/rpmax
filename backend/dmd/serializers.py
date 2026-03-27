@@ -6,19 +6,21 @@ from rest_framework import serializers
 class ListingSerializer(serializers.Serializer):
     vppid = serializers.CharField()
     name = serializers.CharField(allow_null=True, required=False)
-    dt = serializers.CharField(allow_null=True, required=False)
+
+    # was CharField; change to DateField
+    dt = serializers.DateField(allow_null=True, required=False)
+
     pay_catcd = serializers.CharField(allow_null=True, required=False)
     dt_price = serializers.DecimalField(max_digits=14, decimal_places=4, allow_null=True, required=False)
 
-    # ✅ numeric (pence)
     dt_price_pence = serializers.IntegerField(allow_null=True, required=False)
 
-    # ✅ concession overlay
     dt_base_price_pence = serializers.IntegerField(allow_null=True, required=False)
     dt_effective_price_pence = serializers.IntegerField(allow_null=True, required=False)
     dt_effective_price = serializers.DecimalField(max_digits=14, decimal_places=4, allow_null=True, required=False)
     is_concession = serializers.BooleanField(required=False)
     dt_uplift_pence = serializers.IntegerField(required=False)
+
 
 
 class Top5ItemSerializer(serializers.Serializer):
@@ -103,3 +105,44 @@ class ConcessionsResponseSerializer(serializers.Serializer):
     prev_offset = serializers.IntegerField(allow_null=True)
 
     items = ConcessionItemSerializer(many=True)
+
+
+#serializers for Drug Tarrif Insights
+
+
+class DtSeriesPointSerializer(serializers.Serializer):
+    month = serializers.DateField()
+
+    dt_price_pence = serializers.IntegerField(allow_null=True)
+    concession_price_pence = serializers.IntegerField(allow_null=True)
+
+    effective_price_pence = serializers.IntegerField(allow_null=True)
+    uplift_pence = serializers.IntegerField(allow_null=True)
+
+    is_concession = serializers.BooleanField()
+
+
+class DtSeriesStatsSerializer(serializers.Serializer):
+    window_months = serializers.IntegerField()
+    months_with_data = serializers.IntegerField()
+
+    avg_dt_price_pence = serializers.IntegerField(allow_null=True)
+    avg_effective_price_pence = serializers.IntegerField(allow_null=True)
+
+    concession_months = serializers.IntegerField()
+    pct_months_concession = serializers.FloatField()
+
+    peak_uplift_pence = serializers.IntegerField()
+    last_concession_month = serializers.DateField(allow_null=True)
+
+    volatility_score = serializers.FloatField()
+
+
+class DtSeriesResponseSerializer(serializers.Serializer):
+    vppid = serializers.CharField()
+    months = serializers.IntegerField()
+    month_end = serializers.DateField()
+
+    points = DtSeriesPointSerializer(many=True)
+    stats = DtSeriesStatsSerializer()
+

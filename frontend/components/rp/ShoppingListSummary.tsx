@@ -24,7 +24,8 @@ export function ShoppingListSummary({
 
   for (const i of items) {
     const name = (i.listingName ?? i.productName).trim();
-    const residualTotal = i.qty * i.residualPerPackPence;
+    const residualPerPackPence = i.reimbursementPerPackPence - i.purchasePerPackPence;
+    const residualTotal = i.qty * residualPerPackPence;
 
     const existing = grouped.get(name);
     if (!existing) {
@@ -37,7 +38,11 @@ export function ShoppingListSummary({
 
   const rows = Array.from(grouped.values()).sort((a, b) => alpha(a.name, b.name));
 
-  const totalResidual = items.reduce((sum, i) => sum + i.qty * i.residualPerPackPence, 0);
+  const totalResidual = items.reduce(
+    (sum, i) => sum + i.qty * (i.reimbursementPerPackPence - i.purchasePerPackPence),
+    0
+  );
+
   const residualIsPositive = totalResidual >= 0;
 
   return (
@@ -69,7 +74,6 @@ export function ShoppingListSummary({
         </p>
       ) : (
         <div className="mt-3">
-          {/* Sidebar-friendly scroller */}
           <div className="max-h-[520px] overflow-auto rounded-xl border">
             <ul className="divide-y">
               {rows.map((r) => {
@@ -87,8 +91,13 @@ export function ShoppingListSummary({
                     </div>
 
                     <div className="shrink-0 text-right">
-                      <div className="text-[11px] text-gray-500">Residual</div>
-                      <div className={["text-sm font-semibold", pos ? "text-green-700" : "text-red-700"].join(" ")}>
+                      <div className="text-[11px] text-gray-500">Retained Profit</div>
+                      <div
+                        className={[
+                          "text-sm font-semibold",
+                          pos ? "text-green-700" : "text-red-700",
+                        ].join(" ")}
+                      >
                         {formatPence(r.residualTotalPence)}
                       </div>
                     </div>

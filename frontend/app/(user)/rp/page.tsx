@@ -13,8 +13,9 @@ import type { Top30Response } from "@/lib/types/rp";
 import Top30Table from "@/components/rp/Top30Table";
 import { Modal } from "@/components/rp/ShoppingModal";
 import type { FetchTop5Result } from "@/lib/api/rp";
-import DtPriceChart from "@/components/rp/DtPriceChart";
+//import DtPriceChart from "@/components/rp/DtPriceChart";
 import ConcessionsModal from "@/components/rp/ConcessionsModal";
+import DtInsightsPanel from "@/components/rp/DtInsightsPanel";
 
 
 
@@ -83,13 +84,14 @@ export default function RpDashboardPage() {
   
     const listing = ui.data.listing;
   
-    const reimbursement = listing.dt_price_pence ?? 0;
+    const reimbursement =
+      listing.dt_effective_price_pence ?? listing.dt_price_pence ?? 0;
+  
     const purchase = row.purchase_price_pence ?? 0;
     const residual = row.residual_profit_per_pack_pence ?? 0;
   
     const key = `${listing.vppid}-${row.appid}`;
     const q = Math.max(1, Math.floor(qty));
-    
   
     setList((prev) => {
       const existing = prev.find((x) => x.key === key);
@@ -113,7 +115,6 @@ export default function RpDashboardPage() {
         ];
       }
   
-      // If already exists → increase quantity
       return prev.map((x) =>
         x.key === key ? { ...x, qty: x.qty + q } : x
       );
@@ -218,7 +219,7 @@ useEffect(() => {
   {ui.status === "success" && (
     <>
       <Top5Table data={ui.data} onAdd={addToList} />
-      <DtPriceChart vppid={ui.data?.listing?.vppid ?? null} months={12} />
+      <DtInsightsPanel vppid={ui.data?.listing?.vppid ?? null} months={25} />
     </>
   )}
 
@@ -240,7 +241,7 @@ useEffect(() => {
       </div>
 
       <div className="flex items-start gap-2">
-        <ConcessionsModal month="2026-02" />
+        <ConcessionsModal/>
 
         <button
           type="button"

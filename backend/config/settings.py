@@ -1,11 +1,17 @@
 import os
 from pathlib import Path
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "dev-secret")
 DEBUG = os.getenv("DJANGO_DEBUG", "0") == "1"
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost").split(",")]
+
+NHS_ODP_API_BASE_URL = os.environ.get(
+    "NHS_ODP_API_BASE_URL",
+    "https://opendata.nhsbsa.net/api/3/action/"
+)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -19,6 +25,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "channels",
     "dmd",
+    'nhs_odp',
 ]
 
 MIDDLEWARE = [
@@ -93,3 +100,30 @@ REST_FRAMEWORK = {
 CELERY_BROKER_URL = REDIS_URL
 CELERY_RESULT_BACKEND = REDIS_URL
 CELERY_TIMEZONE = "Europe/London"
+
+CELERY_BEAT_SCHEDULE = {
+
+    # Daily concessions
+    "ingest-concessions-daily": {
+        "task": "dmd.tasks.run_concession_ingest",
+        "schedule": crontab(hour=6, minute=0),
+    },
+
+    # Weekly dm+d core refresh
+    "dmd-weekly-refresh": {
+        "task": "dmd.tasks.run_dmd_pipeline",
+        "schedule": crontab(minute=0, hour=0, day_of_week=1),
+    },
+
+    # 🔥 NEW: Monthly DT reporting pipeline
+    "dt-monthly-refresh-daily": {
+        "task": "dmd.tasks.run_dt_monthly_pipeline",
+        "schedule": crontab(minute=30, hour=1),
+    },
+
+    # 🔥 OPTIONAL: full refresh (cleanest approach)
+    # "dmd-full-refresh-weekly": {
+    #     "task": "dmd.tasks.run_full_dmd_refresh",
+    #     "schedule": crontab(minute=0, hour=1, day_of_week=1),
+    # },
+}

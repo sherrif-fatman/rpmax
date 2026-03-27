@@ -10,30 +10,20 @@ function gbpFromPence(pence: number | null | undefined): string {
   return (pence / 100).toFixed(2);
 }
 
-type Props = {
-  month?: string; // "2026-02" optional. If omitted, backend defaults to current month.
-};
-
-export default function ConcessionsTable({ month }: Props) {
+export default function ConcessionsTable() {
   const [data, setData] = useState<ConcessionsResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  // pagination
   const [limit] = useState<number>(20);
   const [offset, setOffset] = useState<number>(0);
-
-  // reset paging when month changes
-  useEffect(() => {
-    setOffset(0);
-  }, [month]);
 
   useEffect(() => {
     let alive = true;
     setLoading(true);
     setErr(null);
 
-    fetchConcessions(month, limit, offset)
+    fetchConcessions(undefined, limit, offset)
       .then((d) => {
         if (!alive) return;
         setData(d);
@@ -50,11 +40,10 @@ export default function ConcessionsTable({ month }: Props) {
     return () => {
       alive = false;
     };
-  }, [month, limit, offset]);
+  }, [limit, offset]);
 
   const rows: ConcessionItem[] = useMemo(() => {
     if (!data?.items) return [];
-    // NOTE: once backend sorts by uplift, remove this client sort to preserve paging order
     return [...data.items].sort(
       (a, b) => (b.dt_uplift_pence ?? 0) - (a.dt_uplift_pence ?? 0)
     );
@@ -123,7 +112,7 @@ export default function ConcessionsTable({ month }: Props) {
                     <div className="font-medium">{r.name ?? "—"}</div>
                     <div className="text-xs text-muted-foreground">
                       {r.dt_uplift_pence > 0 ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5">
+                        <span className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 bg-amber-100">
                           Concession
                         </span>
                       ) : null}

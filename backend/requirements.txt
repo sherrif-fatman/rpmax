@@ -12,3 +12,9 @@ django-cors-headers==4.4.0
 python-dotenv==1.0.1
 
 openpyxl
+requests==2.32.3
+
+beautifulsoup4
+lxml
+
+pandas>=2.0

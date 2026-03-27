@@ -1,6 +1,6 @@
 import type { Top5Response, DtHistoryResponse } from "@/lib/types/rp";
 import type { Top30Response } from "@/lib/types/rp";
-
+import type { DtSeriesResponse } from "@/lib/types/rp";
 /* =========================
    Top 5
 ========================= */
@@ -148,3 +148,17 @@ export async function fetchConcessions(
   return res.json();
 }
 
+
+/* =========================
+   DT Insights
+========================= */
+
+
+export async function fetchDtSeriesByVmpp(vppid: string, months = 25) {
+  const res = await fetch(`/api/rp/vmpp/${vppid}/dt-series?months=${months}`);
+  if (!res.ok) {
+    return { ok: false as const, status: res.status, message: `HTTP ${res.status}` };
+  }
+  const data = (await res.json()) as DtSeriesResponse;
+  return { ok: true as const, status: res.status, data };
+}

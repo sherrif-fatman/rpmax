@@ -4,70 +4,81 @@ from rest_framework import status
 
 from dmd.models import Vmpp
 from datetime import date, datetime
-from dmd.serializers import Top5ResponseSerializer
-from dmd.serializers import Top30ResponseSerializer
-from dmd.serializers import DtPriceHistoryResponseSerializer
+from dmd.serializers import DtPriceHistoryResponseSerializer, DtSeriesResponseSerializer, Top5ResponseSerializer, Top30ResponseSerializer
 from dmd.services.residual import get_top5_for_vppid, get_top30_global
-from datetime import date
 from dmd.services.concessions import get_concessions_map
 #from dmd.services.concessions import get_concession_price_pence --- could be redundant now
-from dmd.models.maindb import DtConcession, Vmpp
+from dmd.models.maindb import DtConcession, Vmpp, DtMonthlyPrice
 from dmd.serializers import ConcessionsResponseSerializer
-from decimal import Decimal, ROUND_HALF_UP
-from datetime import date
 from dateutil.relativedelta import relativedelta
 from dmd.models import DtPriceHistory
-from dmd.services.residual import get_top30_global 
+from django.db.models import Max, OuterRef, Subquery, IntegerField, DateField
+from django.db.models.functions import Coalesce, Cast
+from dmd.utils.dt_month import parse_month_param_or_default, default_dt_month
+from dmd.utils.money_conv import pence_to_gbp
+from dmd.services.concessions import get_concession_price_pence
 
 
-PENCE = Decimal("100")
-TWOPLACES = Decimal("0.01")
 
-def pence_to_gbp(v):
-    """
-    v may be int/Decimal/str/None representing pence.
-    Returns Decimal pounds to 2dp, or None.
-    """
-    if v is None:
-        return None
-    d = Decimal(str(v))
-    return (d / PENCE).quantize(TWOPLACES, rounding=ROUND_HALF_UP)
+
 
 
 class Top5ResidualView(APIView):
     def get(self, request, vppid: str):
         try:
-            vmpp = Vmpp.objects.select_related("dtinfo").get(vppid=vppid)
+            vmpp = Vmpp.objects.only("vppid", "nm").get(vppid=vppid)
         except Vmpp.DoesNotExist:
             return Response({"error": "VPPID not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        qs = get_top5_for_vppid(vppid=vppid, limit=5, month=date.today())
+        # optional ?month=YYYY-MM, else latest available DT month
+        month_param = (request.query_params.get("month") or "").strip()
+        try:
+            month = parse_month_param_or_default(month_param or None)
+        except ValueError:
+            return Response({"error": "Invalid month format. Use YYYY-MM"}, status=status.HTTP_400_BAD_REQUEST)
 
+        qs = list(get_top5_for_vppid(vppid=vppid, limit=5, month=month))
 
-        base_dt = getattr(vmpp.dtinfo, "price", None) if hasattr(vmpp, "dtinfo") else None
+        # Listing DT: take it from first row annotations if present
+        if qs:
+            base_dt = getattr(qs[0], "dt_price", None)
+            conc = getattr(qs[0], "concession_price", None)
+            effective_dt = getattr(qs[0], "effective_dt_price", None)
+            pay_catcd = getattr(qs[0], "pay_catcd", None)
+        else:
+            # no AMPP rows (rare), fall back to fact table for listing panel
+            row = (
+                DtMonthlyPrice.objects
+                .filter(vmpp_id=vppid, month=month)
+                .values("dt_price_pence", "tariff_category_code")
+                .first()
+                )
 
-        # concession overlay (pence) - reuse the map helper
-        conc_map = get_concessions_map([str(vmpp.vppid)], month=date.today())
-        conc_pence = conc_map.get(str(vmpp.vppid))
-        effective_dt = conc_pence if conc_pence is not None else base_dt
+            base_dt = row["dt_price_pence"] if row else None
+            conc = get_concession_price_pence(vppid, month)
+            effective_dt = conc if conc is not None else base_dt
+            pay_catcd = row["tariff_category_code"] if row else None
+
         uplift = (effective_dt - base_dt) if (effective_dt is not None and base_dt is not None) else 0
 
         payload = {
             "listing": {
                 "vppid": vmpp.vppid,
                 "name": getattr(vmpp, "nm", None),
-                "dt": getattr(vmpp.dtinfo, "dt", None) if hasattr(vmpp, "dtinfo") else None,
-                "pay_catcd": getattr(vmpp.dtinfo, "pay_catcd", None) if hasattr(vmpp, "dtinfo") else None,
 
-                # existing (backwards compatible)
+                # serializer expects dt; set to the chosen month (DateField recommended)
+                "dt": month,
+
+                # if you want, you can pull category code from DtMonthlyPrice too
+                "pay_catcd": pay_catcd,
+
                 "dt_price_pence": base_dt,
                 "dt_price": pence_to_gbp(base_dt),
 
-                # overlay fields
                 "dt_base_price_pence": base_dt,
                 "dt_effective_price_pence": effective_dt,
                 "dt_effective_price": pence_to_gbp(effective_dt),
-                "is_concession": conc_pence is not None,
+                "is_concession": conc is not None,
                 "dt_uplift_pence": uplift,
             },
             "top5": [
@@ -77,11 +88,11 @@ class Top5ResidualView(APIView):
                     "product_name": row.product_name,
                     "supplier": row.supplier_name,
 
-                    "purchase_price_pence": row.purchase_price,
-                    "residual_profit_per_pack_pence": row.residual_profit_per_pack,
+                    "purchase_price_pence": int(row.purchase_price) if row.purchase_price is not None else None,
+                    "purchase_price": pence_to_gbp(int(row.purchase_price)) if row.purchase_price is not None else None,
 
-                    "purchase_price": pence_to_gbp(row.purchase_price),
-                    "residual_profit_per_pack": pence_to_gbp(row.residual_profit_per_pack),
+                    "residual_profit_per_pack_pence": int(row.residual_profit_per_pack) if row.residual_profit_per_pack is not None else None,
+                    "residual_profit_per_pack": pence_to_gbp(int(row.residual_profit_per_pack)) if row.residual_profit_per_pack is not None else None,
                 }
                 for row in qs
             ],
@@ -96,19 +107,28 @@ class VmppOptionsView(APIView):
         limit = int(request.query_params.get("limit", 50))
         q = (request.query_params.get("q") or "").strip()
 
+        month_param = (request.query_params.get("month") or "").strip()
+        try:
+            month = parse_month_param_or_default(month_param or None)
+        except ValueError:
+            return Response(
+                {"error": "Invalid month format. Use YYYY-MM"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
         qs = (
             Vmpp.objects
-            .filter(dtinfo__isnull=False)     # only items in Drug Tariff
-            .filter(ampps__isnull=False)      # only VMPPs that have at least one kept AMPP (0001-0003)
+            .filter(dt_months__month=month)                  # only listings with DT data for this month
+            .filter(ampps__price__price__isnull=False)      # only listings with priced packs
+            .exclude(nm__isnull=True)
+            .exclude(nm__exact="")
         )
 
         if q:
             qs = qs.filter(nm__icontains=q)
 
         qs = (
-            qs.exclude(nm__isnull=True)
-              .exclude(nm__exact="")
-              .order_by("nm")
+            qs.order_by("nm")
               .values("vppid", "nm")
               .distinct()[:limit]
         )
@@ -121,38 +141,36 @@ class VmppDtHistoryView(APIView):
         months = int(request.query_params.get("months", 12))
         months = max(1, min(months, 60))
 
-        # Confirm VMPP exists (consistent with your Top5 view)
         try:
             Vmpp.objects.only("vppid").get(vppid=vppid)
         except Vmpp.DoesNotExist:
             return Response({"error": "VPPID not found"}, status=status.HTTP_404_NOT_FOUND)
 
-        start_month = date.today().replace(day=1) - relativedelta(months=months - 1)
+        latest = DtMonthlyPrice.objects.aggregate(m=Max("month"))["m"]
+        if latest is None:
+            return Response({"error": "No DT monthly data available"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-        # Pull only what we need
+        start_month = latest - relativedelta(months=months - 1)
+
         rows = (
-            DtPriceHistory.objects
-            .filter(vmpp_id=vppid, dt_month__gte=start_month)
-            .order_by("dt_month")
-            .values("dt_month", "dt_price_pence")
+            DtMonthlyPrice.objects
+            .filter(vmpp_id=vppid, month__gte=start_month, month__lte=latest)
+            .order_by("month")
+            .values("month", "dt_price_pence", "concession_price_pence")
         )
 
-        payload = {
-            "vppid": vppid,
-            "months": months,
-            "points": [{"month": r["dt_month"], "price_pence": r["dt_price_pence"]} for r in rows],
-        }
+        points = []
+        for r in rows:
+            base_dt = r["dt_price_pence"]
+            conc = r["concession_price_pence"]
+            effective = conc if conc is not None else base_dt
+            points.append({"month": r["month"], "price_pence": effective})
+
+        payload = {"vppid": vppid, "months": months, "points": points}
 
         serializer = DtPriceHistoryResponseSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
-    
-    
-
-    def pounds_to_pence(v):
-        if v is None:
-            return None
-        return int((Decimal(v) * PENCE).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
 
 
 
@@ -161,21 +179,32 @@ class Top30ResidualView(APIView):
         limit = int(request.query_params.get("limit", 30))
         limit = max(1, min(limit, 100))
 
-        qs = list(get_top30_global(limit=limit))  # ensure we can iterate twice safely
+        month_param = (request.query_params.get("month") or "").strip()
+        try:
+            month = parse_month_param_or_default(month_param or None)
+        except ValueError:
+            return Response(
+                {"error": "Invalid month format. Use YYYY-MM"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        # ---- concession overlay (batch) ----
-        vppids = [str(row.vmpp_id) for row in qs if getattr(row, "vmpp_id", None) is not None]
-        conc_map = get_concessions_map(vppids=vppids, month=date.today())
-        # -----------------------------------
+        qs = list(get_top30_global(limit=limit, month=month))
 
         items = []
         for row in qs:
-            vppid = str(row.vmpp_id)
             base_dt = getattr(row, "dt_price", None)
-            effective_dt = conc_map.get(vppid, base_dt)
-            is_conc = vppid in conc_map
-            uplift = (effective_dt - base_dt) if (effective_dt is not None and base_dt is not None) else 0
+            conc = getattr(row, "concession_price", None)
+            effective_dt = getattr(row, "effective_dt_price", None)
 
+            uplift = (effective_dt - base_dt) if (
+                effective_dt is not None and base_dt is not None
+            ) else 0
+
+            purchase_price_raw = getattr(row, "purchase_price", None)
+            purchase_price_pence = int(purchase_price_raw) if purchase_price_raw is not None else None
+
+            residual_raw = getattr(row, "residual_profit_per_pack", None)
+            residual_pence = int(residual_raw) if residual_raw is not None else None
 
             items.append({
                 "vppid": row.vmpp_id,
@@ -186,22 +215,20 @@ class Top30ResidualView(APIView):
                 "product_name": getattr(row, "product_name", None),
                 "supplier": getattr(row, "supplier_name", None),
 
-                # base DT fields (unchanged / backwards compatible)
                 "dt_price_pence": base_dt,
                 "dt_price": pence_to_gbp(base_dt),
 
-                # ✅ concession overlay fields
                 "dt_base_price_pence": base_dt,
                 "dt_effective_price_pence": effective_dt,
                 "dt_effective_price": pence_to_gbp(effective_dt),
-                "is_concession": is_conc,
+                "is_concession": conc is not None,
                 "dt_uplift_pence": uplift,
 
-                # purchase + residual unchanged
-                "purchase_price_pence": getattr(row, "purchase_price", None),
-                "residual_profit_per_pack_pence": getattr(row, "residual_profit_per_pack", None),
-                "purchase_price": pence_to_gbp(getattr(row, "purchase_price", None)),
-                "residual_profit_per_pack": pence_to_gbp(getattr(row, "residual_profit_per_pack", None)),
+                "purchase_price_pence": purchase_price_pence,
+                "purchase_price": pence_to_gbp(purchase_price_pence),
+
+                "residual_profit_per_pack_pence": residual_pence,
+                "residual_profit_per_pack": pence_to_gbp(residual_pence),
             })
 
         payload = {
@@ -212,69 +239,71 @@ class Top30ResidualView(APIView):
         serializer = Top30ResponseSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
-    
+
 
 #concessions API view
 class ConcessionsView(APIView):
     def get(self, request):
-        # Optional ?month=2026-02
-        month_param = request.query_params.get("month")
+        month_param = (request.query_params.get("month") or "").strip()
 
         if month_param:
             try:
-                dt = datetime.strptime(month_param, "%Y-%m")
-                month = date(dt.year, dt.month, 1)
+                month = parse_month_param_or_default(month_param)
             except ValueError:
                 return Response(
                     {"error": "Invalid month format. Use YYYY-MM"},
-                    status=status.HTTP_400_BAD_REQUEST,
+                    status=status.HTTP_400_BAD_REQUEST
                 )
         else:
-            today = date.today()
-            month = date(today.year, today.month, 1)
+            month = (
+                DtConcession.objects
+                .filter(is_active=True)
+                .aggregate(m=Max("month"))["m"]
+            ) or default_dt_month()
 
-        # Pagination params
         try:
             limit = int(request.query_params.get("limit", 50))
-        except ValueError:
-            return Response({"error": "limit must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
-
-        try:
             offset = int(request.query_params.get("offset", 0))
         except ValueError:
-            return Response({"error": "offset must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"error": "limit/offset must be integers"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         limit = max(1, min(limit, 200))
         offset = max(0, offset)
 
+        base_dt_sq = Subquery(
+            DtMonthlyPrice.objects
+            .filter(vmpp_id=OuterRef("vmpp_id"), month=month)
+            .values("dt_price_pence")[:1],
+            output_field=IntegerField(),
+        )
+
         base_qs = (
             DtConcession.objects
-            .filter(month=month)
-            .select_related("vmpp__dtinfo")
+            .filter(month=month, is_active=True)
+            .select_related("vmpp")
+            .annotate(dt_price_pence=base_dt_sq)
             .order_by("vmpp__nm")
         )
 
         total = base_qs.count()
-        concessions = base_qs[offset: offset + limit]
+        rows = base_qs[offset: offset + limit]
 
         items = []
-        for conc in concessions:
-            vmpp = conc.vmpp
-            base_dt = getattr(vmpp.dtinfo, "price", None) if hasattr(vmpp, "dtinfo") else None
-            concession_pence = int(conc.price)
-
-            uplift = (concession_pence - base_dt) if (base_dt is not None) else 0
+        for r in rows:
+            base_dt = r.dt_price_pence
+            conc = r.price_pence
+            uplift = (conc - base_dt) if (conc is not None and base_dt is not None) else 0
 
             items.append({
-                "vppid": vmpp.vppid,
-                "name": getattr(vmpp, "nm", None),
-
+                "vppid": r.vmpp_id,
+                "name": getattr(r.vmpp, "nm", None),
                 "dt_base_price_pence": base_dt,
                 "dt_base_price": pence_to_gbp(base_dt),
-
-                "dt_concession_price_pence": concession_pence,
-                "dt_concession_price": pence_to_gbp(concession_pence),
-
+                "dt_concession_price_pence": conc,
+                "dt_concession_price": pence_to_gbp(conc),
                 "dt_uplift_pence": uplift,
             })
 
@@ -283,7 +312,7 @@ class ConcessionsView(APIView):
 
         payload = {
             "month": month,
-            "count": total,          # ✅ total for that month
+            "count": total,
             "limit": limit,
             "offset": offset,
             "next_offset": next_offset,
@@ -294,4 +323,112 @@ class ConcessionsView(APIView):
         serializer = ConcessionsResponseSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+
+
+
+class VmppDtSeriesView(APIView):
+    """
+    GET /api/rp/vmpp/<vppid>/dt-series?months=25
+
+    Returns monthly DT price, concession overlay, effective price, uplift,
+    plus summary stats for the window.
+    """
+
+    def get(self, request, vppid: str):
+        # clamp months
+        try:
+            months = int(request.query_params.get("months", 25))
+        except ValueError:
+            return Response({"error": "months must be an integer"}, status=status.HTTP_400_BAD_REQUEST)
+        months = max(1, min(months, 60))
+
+        # confirm VMPP exists
+        try:
+            Vmpp.objects.only("vppid").get(vppid=vppid)
+        except Vmpp.DoesNotExist:
+            return Response({"error": "VPPID not found"}, status=status.HTTP_404_NOT_FOUND)
+
+        # anchor month: current month if present, else latest available
+        month_end = default_dt_month()
+
+        start_month = month_end - relativedelta(months=months - 1)
+
+        rows = list(
+            DtMonthlyPrice.objects
+            .filter(vmpp_id=vppid, month__gte=start_month, month__lte=month_end)
+            .order_by("month")
+            .values("month", "dt_price_pence", "concession_price_pence")
+        )
+
+        points = []
+        concession_months = 0
+        last_concession_month = None
+        peak_uplift = 0
+
+        sum_dt = 0
+        sum_eff = 0
+        count_with_dt = 0
+
+        for r in rows:
+            dt_p = r["dt_price_pence"]
+            conc_p = r["concession_price_pence"]
+            is_conc = conc_p is not None
+
+            eff = conc_p if is_conc else dt_p
+            uplift = (eff - dt_p) if (eff is not None and dt_p is not None) else None
+
+            points.append({
+                "month": r["month"],
+                "dt_price_pence": dt_p,
+                "concession_price_pence": conc_p,
+                "effective_price_pence": eff,
+                "uplift_pence": uplift if uplift is not None else 0,
+                "is_concession": is_conc,
+            })
+
+            if dt_p is not None:
+                sum_dt += int(dt_p)
+                count_with_dt += 1
+
+            if eff is not None:
+                sum_eff += int(eff)
+
+            if is_conc:
+                concession_months += 1
+                last_concession_month = r["month"]
+                if uplift is not None and uplift > peak_uplift:
+                    peak_uplift = uplift
+
+        months_with_data = len(rows)
+        pct = (concession_months / months_with_data * 100.0) if months_with_data else 0.0
+
+        avg_dt = (sum_dt // count_with_dt) if count_with_dt else None
+        avg_eff = (sum_eff // months_with_data) if months_with_data else None
+
+        # v1 volatility score: proportion of months with concessions (0..1)
+        volatility_score = (concession_months / months_with_data) if months_with_data else 0.0
+
+        payload = {
+            "vppid": vppid,
+            "months": months,
+            "month_end": month_end,
+            "points": points,
+            "stats": {
+                "window_months": months,
+                "months_with_data": months_with_data,
+                "avg_dt_price_pence": avg_dt,
+                "avg_effective_price_pence": avg_eff,
+                "concession_months": concession_months,
+                "pct_months_concession": round(pct, 2),
+                "peak_uplift_pence": int(peak_uplift),
+                "last_concession_month": last_concession_month,
+                "volatility_score": round(volatility_score, 4),
+            },
+        }
+
+        serializer = DtSeriesResponseSerializer(data=payload)
+        serializer.is_valid(raise_exception=True)
+        return Response(serializer.data, status=status.HTTP_200_OK)
+
 

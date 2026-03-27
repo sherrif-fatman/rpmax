@@ -49,16 +49,8 @@ export function Top5Table({
   }, [top5]);
 
   function formatPayCategory(code?: string | null): string {
-    const map: Record<string, string> = {
-      "0001": "A",
-      "0003": "C",
-      "0011": "M",
-      "0015": "H",
-    };
-  
     if (!code) return "—";
-  
-    return map[code] ?? code;
+    return code; // already "A", "C", "M", or "H"
   }
 
   return (
@@ -113,8 +105,8 @@ export function Top5Table({
               {top5.map((row) => {
                 const residualP = row.residual_profit_per_pack_pence ?? 0;
                 const isPositive = residualP >= 0;
+                const isNegative = residualP < 0;
                 const qty = qtyByAppid[row.appid] ?? 1;
-
                 const isBest = bestAppId === row.appid;
 
                 return (
@@ -143,17 +135,25 @@ export function Top5Table({
                     </td>
 
                     <td
-                      className={[
-                        "px-4 py-3 font-semibold",
-                        residualP === 0
-                          ? "text-gray-700"
-                          : isPositive
-                          ? "text-green-700"
-                          : "text-red-700",
-                      ].join(" ")}
-                    >
-                      {formatPence(row.residual_profit_per_pack_pence)}
-                    </td>
+                        className={[
+                          "px-4 py-3 font-semibold",
+                          residualP === 0
+                            ? "text-gray-700"
+                            : isPositive
+                            ? "text-green-700"
+                            : "text-red-700",
+                        ].join(" ")}
+                      >
+                        <div className="flex flex-col">
+                          <span>{formatPence(row.residual_profit_per_pack_pence)}</span>
+
+                          {isNegative && (
+                            <span className="mt-1 inline-flex w-fit items-center rounded-md bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">
+                              ⚠ Negative Margin Line
+                            </span>
+                          )}
+                        </div>
+                      </td>
 
                     <td className="px-4 py-3 text-xs text-gray-600">
                       {row.gtin ?? "—"}

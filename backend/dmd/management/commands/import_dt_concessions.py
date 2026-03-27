@@ -1,4 +1,4 @@
-#docker compose exec backend python manage.py import_dt_concessions --file concession_data/dt_conc_feb26.csv --truncate-month
+#docker compose exec backend python manage.py import_dt_concessions --file concession_data/dt_conc_1902.csv --truncate-month
 
 import csv
 import os
@@ -14,7 +14,7 @@ from django.db import transaction
 from dmd.models.maindb import Vmpp, DtConcession
 
 
-DEFAULT_RELATIVE_CSV_PATH = os.path.join("concession_data", "dt_conc_feb26.csv")
+DEFAULT_RELATIVE_CSV_PATH = os.path.join("concession_data", "dt_conc_1902.csv")
 
 
 def parse_month_to_first_of_month(value: str) -> date:
