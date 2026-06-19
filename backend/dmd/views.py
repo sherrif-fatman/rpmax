@@ -200,11 +200,12 @@ class Top30ResidualView(APIView):
                 effective_dt is not None and base_dt is not None
             ) else 0
 
-            purchase_price_raw = getattr(row, "purchase_price", None)
-            purchase_price_pence = int(purchase_price_raw) if purchase_price_raw is not None else None
-
-            residual_raw = getattr(row, "residual_profit_per_pack", None)
-            residual_pence = int(residual_raw) if residual_raw is not None else None
+            # -----------------------------------------------------------
+            # These are now annotated directly in pence by get_top30_global
+            # so we should not convert from the raw decimal GBP field here.
+            # -----------------------------------------------------------
+            purchase_price_pence = getattr(row, "purchase_price_pence", None)
+            residual_pence = getattr(row, "residual_profit_per_pack", None)
 
             items.append({
                 "vppid": row.vmpp_id,

@@ -7,6 +7,9 @@ from .staging import (
     OdpEpdStagingRow,
     OdpEpdAggregateImportBatch,
     OdpEpdAggregateStagingRow,
+    BnfSnomedMappingImportBatch,
+    BnfSnomedMappingStagingRow,
+
 )
 
 from .maindb import (
@@ -15,6 +18,7 @@ from .maindb import (
     OdpEpdFact,
     OdpIntegratedCareBoard,
     OdpRegion,
+    BnfSnomedMapping,
 )
 
 __all__ = [
@@ -32,4 +36,8 @@ __all__ = [
     "OdpEpdAggregateImportBatch",
     "OdpEpdAggregateStagingRow",
     "OdpEpdFact",
+    "ProductTrendApiView",
+    "BnfSnomedMappingImportBatch",
+    "BnfSnomedMappingStagingRow",
+    "BnfSnomedMapping",
 ]

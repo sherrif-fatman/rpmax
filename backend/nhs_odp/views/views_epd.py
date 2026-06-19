@@ -1,13 +1,19 @@
 from datetime import datetime
 from decimal import Decimal
 
+from django.db.models import Sum, Value, DecimalField
+from django.db.models.functions import Coalesce
 from django.http import JsonResponse
 from django.views import View
+from rest_framework import status
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from dmd.serializers import ProductTrendResponseSerializer
+from nhs_odp.models import OdpEpdFact
 from nhs_odp.services.epd_queries import (
     ORDERING_MAP,
     get_top_products,
-    get_product_trend,
     get_geography_breakdown,
     search_products,
     get_epd_summary,
@@ -27,6 +33,9 @@ class TopProductsApiView(View):
         month = (request.GET.get("month") or "").strip()
         postcode = (request.GET.get("postcode") or "").strip()
         icb_code = (request.GET.get("icb_code") or "").strip()
+        bnf_code_prefix = (request.GET.get("bnf_code_prefix") or "").strip()
+        bnf_presentation_code = (request.GET.get("bnf_presentation_code") or "").strip()
+        name_contains = (request.GET.get("name_contains") or "").strip()
         ordering = (request.GET.get("ordering") or "-actual_cost").strip()
         limit_raw = (request.GET.get("limit") or "20").strip()
 
@@ -91,6 +100,9 @@ class TopProductsApiView(View):
             snapshot_month=snapshot_month,
             postcode=postcode or None,
             icb_code=icb_code or None,
+            bnf_code_prefix=bnf_code_prefix or None,
+            bnf_presentation_code=bnf_presentation_code or None,
+            name_contains=name_contains or None,
             limit=limit,
             ordering=ordering,
         )
@@ -119,6 +131,9 @@ class TopProductsApiView(View):
                 "month": month,
                 "postcode": postcode or None,
                 "icb_code": icb_code or None,
+                "bnf_code_prefix": bnf_code_prefix or None,
+                "bnf_presentation_code": bnf_presentation_code or None,
+                "name_contains": name_contains or None,
                 "limit": limit,
                 "ordering": ordering,
                 "count": len(results),
@@ -127,118 +142,126 @@ class TopProductsApiView(View):
         )
 
 
-class ProductTrendApiView(View):
+class ProductTrendApiView(APIView):
     """
     API endpoint:
     /api/epd/product-trend
 
-    Supports:
-    - snomed_code
-    - bnf_presentation_code
-    - bnf_code_prefix
+    Examples:
+    /api/epd/product-trend?postcode=B43&bnf_code_prefix=0212000
+    /api/epd/product-trend?postcode=B43&bnf_presentation_code=0212000A0AAABAB
+    /api/epd/product-trend?postcode=B43&snomed_code=123456789
+    /api/epd/product-trend?icb_code=QOX&bnf_code_prefix=0212000
+
+    Response:
+    {
+        "local": [...],
+        "national": [...]
+    }
     """
 
     def get(self, request, *args, **kwargs):
-        # ---------------------------------------------------------------
-        # READ QUERY PARAMS
-        # ---------------------------------------------------------------
-        postcode = (request.GET.get("postcode") or "").strip()
-        icb_code = (request.GET.get("icb_code") or "").strip()
-        snomed_code = (request.GET.get("snomed_code") or "").strip()
-        bnf_presentation_code = (request.GET.get("bnf_presentation_code") or "").strip()
-        bnf_code_prefix = (request.GET.get("bnf_code_prefix") or "").strip()
+        postcode = (request.query_params.get("postcode") or "").strip()
+        icb_code = (request.query_params.get("icb_code") or "").strip()
+        snomed_code = (request.query_params.get("snomed_code") or "").strip()
+        bnf_presentation_code = (request.query_params.get("bnf_presentation_code") or "").strip()
+        bnf_code_prefix = (request.query_params.get("bnf_code_prefix") or "").strip()
 
-        # ---------------------------------------------------------------
-        # VALIDATE GEOGRAPHY
-        # ---------------------------------------------------------------
         if not postcode and not icb_code:
-            return JsonResponse(
-                {"error": "Provide at least one of 'postcode' or 'icb_code'."},
-                status=400,
+            return Response(
+                {"detail": "Provide at least one of 'postcode' or 'icb_code'."},
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # ---------------------------------------------------------------
-        # VALIDATE PRODUCT IDENTIFIER
-        # ---------------------------------------------------------------
-        if not snomed_code and not bnf_presentation_code and not bnf_code_prefix:
-            return JsonResponse(
+        product_filter_count = sum(
+            bool(value)
+            for value in [snomed_code, bnf_presentation_code, bnf_code_prefix]
+        )
+
+        if product_filter_count != 1:
+            return Response(
                 {
-                    "error": (
-                        "Provide at least one of 'snomed_code', "
+                    "detail": (
+                        "Provide exactly one of 'snomed_code', "
                         "'bnf_presentation_code', or 'bnf_code_prefix'."
                     )
                 },
-                status=400,
+                status=status.HTTP_400_BAD_REQUEST,
             )
 
-        rows = get_product_trend(
-            postcode=postcode or None,
-            icb_code=icb_code or None,
+        base_qs = OdpEpdFact.objects.all()
+
+        base_qs = self.apply_product_filter(
+            qs=base_qs,
             snomed_code=snomed_code or None,
             bnf_presentation_code=bnf_presentation_code or None,
             bnf_code_prefix=bnf_code_prefix or None,
         )
 
-        def dec_to_str(value):
-            return str(value if value is not None else Decimal("0.00"))
+        local_qs = self.apply_geography_filter(
+            qs=base_qs,
+            postcode=postcode or None,
+            icb_code=icb_code or None,
+        )
 
-        results = []
-        for row in rows:
-            result_row = {
-                "snapshot_month": row["snapshot_month"].isoformat(),
-                "items": dec_to_str(row["total_items"]),
-                "quantity": dec_to_str(row["total_quantity_value"]),
-                "total_quantity": dec_to_str(row["total_total_quantity"]),
-                "nic": dec_to_str(row["total_nic"]),
-                "actual_cost": dec_to_str(row["total_actual_cost"]),
-                "source_row_count": row["total_source_row_count"] or 0,
-            }
+        payload = {
+            "local": self.aggregate_monthly(local_qs),
+            "national": self.aggregate_monthly(base_qs),
+        }
 
-            # -----------------------------------------------------------
-            # If exact product matching was used, include product fields.
-            # If prefix-only mode was used, include summary metadata instead.
-            # -----------------------------------------------------------
-            if "bnf_presentation_code" in row:
-                result_row["bnf_presentation_code"] = row["bnf_presentation_code"]
-                result_row["bnf_code_prefix"] = (row["bnf_presentation_code"] or "")[:7]
-                result_row["bnf_presentation_name"] = row["bnf_presentation_name"]
-                result_row["snomed_code"] = row["snomed_code"]
-            else:
-                result_row["bnf_code_prefix"] = bnf_code_prefix or None
-                result_row["distinct_presentations"] = row["distinct_presentations"]
-                result_row["distinct_snomed_codes"] = row["distinct_snomed_codes"]
+        serializer = ProductTrendResponseSerializer(payload)
+        return Response(serializer.data)
 
-            results.append(result_row)
+    def apply_product_filter(
+        self,
+        qs,
+        snomed_code=None,
+        bnf_presentation_code=None,
+        bnf_code_prefix=None,
+    ):
+        if snomed_code:
+            return qs.filter(snomed_code=snomed_code)
 
-        return JsonResponse(
-            {
-                "postcode": postcode or None,
-                "icb_code": icb_code or None,
-                "snomed_code": snomed_code or None,
-                "bnf_presentation_code": bnf_presentation_code or None,
-                "bnf_code_prefix": bnf_code_prefix or None,
+        if bnf_presentation_code:
+            return qs.filter(bnf_presentation_code=bnf_presentation_code)
 
-                # -----------------------------------------------------------
-                # match_type tells us which input field was used
-                # match_scope tells us whether this is an exact product match
-                # or a broader BNF-family aggregation
-                # -----------------------------------------------------------
-                "match_type": (
-                    "snomed_code"
-                    if snomed_code
-                    else "bnf_presentation_code"
-                    if bnf_presentation_code
-                    else "bnf_code_prefix"
+        if bnf_code_prefix:
+            return qs.filter(bnf_presentation_code__startswith=bnf_code_prefix)
+
+        return qs
+
+    def apply_geography_filter(self, qs, postcode=None, icb_code=None):
+        if postcode:
+            return qs.filter(postcode__istartswith=postcode)
+
+        if icb_code:
+            return qs.filter(icb_code__iexact=icb_code)
+
+        return qs
+
+    def aggregate_monthly(self, qs):
+        decimal_output = DecimalField(max_digits=18, decimal_places=2)
+
+        return list(
+            qs.values("snapshot_month")
+            .annotate(
+                actual_cost=Coalesce(
+                    Sum("actual_cost"),
+                    Value(Decimal("0.00")),
+                    output_field=decimal_output,
                 ),
-                "match_scope": (
-                    "exact_product"
-                    if snomed_code or bnf_presentation_code
-                    else "bnf_family"
+                items=Coalesce(
+                    Sum("items"),
+                    Value(Decimal("0.00")),
+                    output_field=decimal_output,
                 ),
-
-                "count": len(results),
-                "results": results,
-            }
+                total_quantity=Coalesce(
+                    Sum("total_quantity"),
+                    Value(Decimal("0.00")),
+                    output_field=decimal_output,
+                ),
+            )
+            .order_by("snapshot_month")
         )
 
 
@@ -393,7 +416,6 @@ class GeographyBreakdownApiView(View):
                     if snomed_code or bnf_presentation_code
                     else "bnf_family"
                 ),
-
                 "limit": limit,
                 "count": len(results),
                 "results": results,
@@ -421,6 +443,7 @@ class ProductSearchApiView(View):
         # ---------------------------------------------------------------
         query = (request.GET.get("q") or "").strip()
         limit_raw = (request.GET.get("limit") or "20").strip()
+        bnf_code_prefix = (request.GET.get("bnf_code_prefix") or "").strip()
 
         # ---------------------------------------------------------------
         # VALIDATE QUERY
@@ -448,7 +471,11 @@ class ProductSearchApiView(View):
                 status=400,
             )
 
-        rows = search_products(query=query, limit=limit)
+        rows = search_products(
+            query=query,
+            bnf_code_prefix=bnf_code_prefix or None,
+            limit=limit,
+        )
 
         results = [
             {
@@ -464,6 +491,7 @@ class ProductSearchApiView(View):
         return JsonResponse(
             {
                 "query": query,
+                "bnf_code_prefix": bnf_code_prefix or None,
                 "limit": limit,
                 "count": len(results),
                 "results": results,

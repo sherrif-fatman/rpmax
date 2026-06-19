@@ -146,3 +146,17 @@ class DtSeriesResponseSerializer(serializers.Serializer):
     points = DtSeriesPointSerializer(many=True)
     stats = DtSeriesStatsSerializer()
 
+
+#serilizers for national and local trend data
+
+
+class ProductTrendRowSerializer(serializers.Serializer):
+    snapshot_month = serializers.DateField()
+    actual_cost = serializers.DecimalField(max_digits=18, decimal_places=2)
+    items = serializers.DecimalField(max_digits=18, decimal_places=2)
+    total_quantity = serializers.DecimalField(max_digits=18, decimal_places=2)
+
+
+class ProductTrendResponseSerializer(serializers.Serializer):
+    local = ProductTrendRowSerializer(many=True)
+    national = ProductTrendRowSerializer(many=True)

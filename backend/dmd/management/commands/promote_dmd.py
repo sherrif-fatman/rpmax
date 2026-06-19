@@ -14,6 +14,7 @@ from dmd.models import (
     StgPriceInfoType,
     StgAmpType,
     StgSupplier,
+    StgReimbInfoType,
     StgGtin,
 
     # main
@@ -114,6 +115,8 @@ class Command(BaseCommand):
             _, was_created = Vmpp.objects.update_or_create(
                 vppid=row.vppid,
                 defaults={
+                    "vpid": row.vpid,
+                    "pack_size": row.qtval,
                     "nm": raw.get("NM"),
                     "abbrevnm": raw.get("ABBREVNM"),
                 },
@@ -224,6 +227,10 @@ class Command(BaseCommand):
             a.apid: a
             for a in Amp.objects.all().only("apid")
         }
+        reimb_map = {
+            row.appid: row.spec_contcd
+            for row in StgReimbInfoType.objects.exclude(appid__isnull=True).exclude(spec_contcd__isnull=True)
+        }
         gtin_map = self._build_gtin_map()
 
         for row in StgAmppType.objects.all().iterator(chunk_size=5000):
@@ -251,6 +258,7 @@ class Command(BaseCommand):
                     "abbrevnm": raw.get("ABBREVNM"),
                     "gtin": gtin_map.get(row.appid),
                     "legal_catcd": row.legal_catcd,
+                    "spec_contcd": reimb_map.get(row.appid),
                 },
             )
 

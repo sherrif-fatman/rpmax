@@ -15,8 +15,13 @@ class Supplier(models.Model):
 
 class Amp(models.Model):
     apid = models.CharField(max_length=64, primary_key=True)
-    supplier = models.ForeignKey(Supplier, to_field="cd", db_column="suppcd",
-                                 on_delete=models.PROTECT, related_name="amps")
+    supplier = models.ForeignKey(
+        Supplier,
+        to_field="cd",
+        db_column="suppcd",
+        on_delete=models.PROTECT,
+        related_name="amps",
+    )
 
     class Meta:
         db_table = "dmd_amp"
@@ -25,8 +30,15 @@ class Amp(models.Model):
 
 class Vmpp(models.Model):
     vppid = models.CharField(max_length=64, primary_key=True)
+    vpid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     nm = models.TextField(null=True, blank=True)
     abbrevnm = models.TextField(null=True, blank=True)
+    pack_size = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True
+    )
 
     class Meta:
         db_table = "dmd_vmpp"
@@ -54,6 +66,7 @@ class Ampp(models.Model):
     nm = models.TextField(null=True, blank=True)
     abbrevnm = models.TextField(null=True, blank=True)
     gtin = models.CharField(max_length=20, null=True, blank=True, db_index=True)
+    spec_contcd = models.CharField(max_length=4, null=True, blank=True)
 
     # ✅ add this
     legal_catcd = models.CharField(max_length=4, null=True, blank=True, db_index=True)
@@ -176,7 +189,7 @@ class DtMonthlyPrice(models.Model):
         return f"{self.vmpp_id} {self.month}"
     
 
-#analytical models for data from open prescribing for regional trend application - DEPRECATED
+#analytical models for data from open prescribing for regional trend application - DEPR
 
 # class BnfPresentation(models.Model):
 #     bnf_code = models.CharField(max_length=15, primary_key=True)

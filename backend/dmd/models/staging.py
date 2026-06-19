@@ -28,6 +28,12 @@ class StgDtInfo(StgBase):
 class StgVmpp(StgBase):
     vppid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
     vpid = models.CharField(max_length=64, null=True, blank=True)
+    qtval = models.DecimalField(
+        max_digits=12,
+        decimal_places=3,
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         db_table = "stg_vmpp"
@@ -42,6 +48,12 @@ class StgAmppType(StgBase):
     class Meta:
         db_table = "stg_ampp_type"
 
+class StgReimbInfoType(StgBase):
+    appid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
+    spec_contcd = models.CharField(max_length=4, null=True, blank=True)
+
+    class Meta:
+        db_table = "stg_reimb_info_type"
 
 class StgPriceInfoType(StgBase):
     appid = models.CharField(max_length=64, null=True, blank=True, db_index=True)
@@ -129,56 +141,6 @@ class StgDtMonthlyPrice(models.Model):
     def __str__(self) -> str:
         return f"{self.vmpp_id} {self.month} dt={self.dt_price_pence} conc={self.concession_price_pence}"
     
-
-#staging table for data import from open prescribing API - DEPRECATED
-
-# class OpPrescribingMonthlyStaging(models.Model):
-#     """
-#     Raw ingestion table for OpenPrescribing pulls.
-#     Loaded first, validated, then upserted into OpPrescribingMonthly.
-#     """
-#     bnf_code = models.CharField(max_length=15)
-#     org_type = models.CharField(max_length=16)
-#     org_code = models.CharField(max_length=16)
-#     month = models.DateField()
-
-#     items = models.IntegerField()
-#     quantity = models.FloatField()
-#     actual_cost_pence = models.BigIntegerField(null=True, blank=True)
-#     row_name = models.CharField(max_length=64, blank=True, default="")
-
-#     ingestion_run_id = models.CharField(max_length=36, blank=True, default="")  # optional but useful
-#     created_at = models.DateTimeField(auto_now_add=True)
-
-#     class Meta:
-#         indexes = [
-#             models.Index(fields=["bnf_code"], name="idx_opms_bnf"),
-#             models.Index(fields=["org_type", "org_code"], name="idx_opms_org"),
-#             models.Index(fields=["month"], name="idx_opms_month"),
-#             models.Index(fields=["ingestion_run_id"], name="idx_opms_run"),
-#         ]
-
-#staging table for addition of BNF Code and VPPID mapping
-# class TariffItemStaging(models.Model):
-#     ingestion_run_id = models.CharField(max_length=36, db_index=True)
-#     row_num = models.IntegerField()
-
-#     bnf_code = models.CharField(max_length=15, db_index=True)
-#     vmpp_id = models.CharField(max_length=32, db_index=True)
-
-#     created_at = models.DateTimeField(auto_now_add=True)
-
-#     class Meta:
-#         indexes = [
-#             models.Index(fields=["ingestion_run_id"]),
-#             models.Index(fields=["bnf_code"]),
-#         ]
-#         constraints = [
-#             models.UniqueConstraint(
-#                 fields=["ingestion_run_id", "row_num"],
-#                 name="uq_tariffitemstg_run_row",
-#             )
-#         ]
 
 #not possible to get concession data via an API so we scrape it from the publically published source
 #NHSBSA use the descriptions which match the DMD and are used by RPMAX

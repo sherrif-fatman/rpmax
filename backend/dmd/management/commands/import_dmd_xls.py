@@ -1,4 +1,4 @@
-#docker compose exec backend python manage.py import_dmd_xls /app/data --truncate
+#docker compose exec backend python manage.py promote_dmd.py
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import Any, Dict, Iterable, Optional
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from openpyxl import load_workbook
+from decimal import Decimal, InvalidOperation
 
 from dmd.models import (
     StgDtInfo,
@@ -17,18 +18,31 @@ from dmd.models import (
     StgAmpType,
     StgSupplier,
     StgGtin,
+    StgReimbInfoType,
 )
+
+def _to_decimal(v: Any):
+    if v is None:
+        return None
+    s = str(v).strip()
+    if not s:
+        return None
+    try:
+        return Decimal(s)
+    except (InvalidOperation, ValueError, TypeError):
+        return None
 
 # Sheet name -> (Model, key extraction mapping)
 # We use the *exact* column names you confirmed in your earlier analysis.
 SHEET_MAP = {
     "DtInfo": (StgDtInfo, {"vppid": "VPPID", "price_raw": "PRICE"}),
-    "VMPP": (StgVmpp, {"vppid": "VPPID", "vpid": "VPID"}),
+    "VMPP": (StgVmpp, {"vppid": "VPPID", "vpid": "VPID", "qtval": "QTVAL"}),
     "AmppType": (StgAmppType, {"appid": "APPID", "vppid": "VPPID", "apid": "APID", "legal_catcd": "LEGAL_CATCD"}),
     "PriceInfoType": (StgPriceInfoType, {"appid": "APPID", "price_raw": "PRICE", "pricedt": "PRICEDT"}),
     "AmpType": (StgAmpType, {"apid": "APID", "suppcd": "SUPPCD"}),
     "Supplier": (StgSupplier, {"cd": "CD", "desc": "DESC"}),
     "GTIN": (StgGtin, {"amppid": "AMPPID", "gtin": "GTIN", "startdt": "STARTDT", "enddt": "ENDDT"}),
+    "ReimbInfoType": (StgReimbInfoType, {"appid": "APPID", "spec_contcd": "SPEC_CONTCD"}),
 }
 
 
@@ -59,7 +73,7 @@ class Command(BaseCommand):
         parser.add_argument("--truncate", action="store_true", help="Delete all staging rows before importing")
         parser.add_argument("--chunk", type=int, default=5000, help="Bulk insert batch size (default 5000)")
 
-    @transaction.atomic
+    
     def handle(self, *args, **opts):
         p = Path(opts["path"])
         truncate: bool = opts["truncate"]
@@ -121,6 +135,7 @@ class Command(BaseCommand):
         StgAmpType.objects.all().delete()
         StgSupplier.objects.all().delete()
         StgGtin.objects.all().delete()
+        StgReimbInfoType.objects.all().delete()
         self.stdout.write(self.style.WARNING("🧹 Truncated staging tables."))
 
     def _import_sheet(
@@ -183,9 +198,12 @@ class Command(BaseCommand):
             for model_field, i in col_idx.items():
                 val = row[i] if i < len(row) else None
 
-                if model_field == "legal_catcd":
+                if model_field in ("legal_catcd", "spec_contcd"):
                     s = _to_str(val)
                     kwargs[model_field] = s.zfill(4) if s else None
+
+                elif model_field == "qtval":
+                    kwargs[model_field] = _to_decimal(val)
 
                 elif model_field in (
                     "vppid", "vpid", "appid", "apid", "suppcd", "cd", "desc",
@@ -217,6 +235,7 @@ class Command(BaseCommand):
             "AmpType": StgAmpType.objects.count(),
             "Supplier": StgSupplier.objects.count(),
             "GTIN": StgGtin.objects.count(),
+            "ReimbInfoType": StgReimbInfoType.objects.count(),
         }
         self.stdout.write(f"\nRow counts: {counts}")
 

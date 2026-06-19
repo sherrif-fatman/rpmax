@@ -1,5 +1,6 @@
-from django.db.models import Sum, Count
+from django.db.models import Sum, Count, Q
 from nhs_odp.models import OdpEpdFact
+
 
 
 # -------------------------------------------------------------------
@@ -24,21 +25,49 @@ def get_top_products(
     snapshot_month,
     postcode=None,
     icb_code=None,
+    bnf_code_prefix=None,
+    bnf_presentation_code=None,
+    name_contains=None,
     limit=20,
     ordering="-actual_cost",
 ):
     """
     Return top products for a given month and geography.
+
+    Optional:
+    - bnf_code_prefix: pharmacist-friendly 7-digit BNF family filter
+    - bnf_presentation_code: exact presentation filter
+    - name_contains: partial product-name filter
     """
 
     qs = OdpEpdFact.objects.filter(snapshot_month=snapshot_month)
 
+    # ---------------------------------------------------------------
+    # GEOGRAPHY FILTERS
+    # ---------------------------------------------------------------
     if postcode:
-        # Prefix match allows outward-code style searching, e.g. B43
         qs = qs.filter(postcode__istartswith=postcode.strip())
 
     if icb_code:
         qs = qs.filter(icb_code__iexact=icb_code.strip())
+
+    # ---------------------------------------------------------------
+    # PRODUCT FILTERS
+    # ---------------------------------------------------------------
+    if bnf_code_prefix:
+        qs = qs.filter(
+            bnf_presentation_code__startswith=str(bnf_code_prefix).strip()
+        )
+
+    if bnf_presentation_code:
+        qs = qs.filter(
+            bnf_presentation_code=str(bnf_presentation_code).strip()
+        )
+
+    if name_contains:
+        qs = qs.filter(
+            bnf_presentation_name__icontains=name_contains.strip()
+        )
 
     order_by_field = ORDERING_MAP[ordering]
 
@@ -234,7 +263,7 @@ def get_geography_breakdown(
 # -------------------------------------------------------------------
 # PRODUCT SEARCH / LOOKUP
 # -------------------------------------------------------------------
-def search_products(*, query, limit=20):
+def search_products(*, query, bnf_code_prefix=None, limit=20):
     """
     Search products for predictive input / autocomplete.
 
@@ -247,38 +276,39 @@ def search_products(*, query, limit=20):
     """
 
     query = (query or "").strip()
+    bnf_code_prefix = (bnf_code_prefix or "").strip()
+
     qs = OdpEpdFact.objects.all()
+
+    # ---------------------------------------------------------------
+    # Scope to BNF family FIRST (this is critical)
+    # ---------------------------------------------------------------
+    if bnf_code_prefix:
+        qs = qs.filter(
+            bnf_presentation_code__startswith=bnf_code_prefix
+        )
 
     # ---------------------------------------------------------------
     # SEARCH STRATEGY
     # ---------------------------------------------------------------
-    # If the query is numeric and looks like a BNF prefix, search by the
-    # start of the presentation code as well as code fields.
+    # If the query is numeric, search by the start of the presentation
+    # code as well as SNOMED.
     #
-    # Otherwise search product name and code fields more generally.
+    # Otherwise search by presentation name.
     # ---------------------------------------------------------------
-    if query.isdigit():
-        qs = OdpEpdFact.objects.filter(
-            bnf_presentation_code__startswith=query
-        ) | OdpEpdFact.objects.filter(
-            snomed_code__startswith=query
-        )
-    else:
-        qs = OdpEpdFact.objects.filter(
-            bnf_presentation_name__icontains=query
-        )
+    if query:
+        if query.isdigit():
+            qs = qs.filter(
+                Q(bnf_presentation_code__startswith=query) |
+                Q(snomed_code__startswith=query)
+            )
+        else:
+            qs = qs.filter(
+                bnf_presentation_name__icontains=query
+            )
 
     # ---------------------------------------------------------------
     # DISTINCT PRODUCT CANDIDATES
-    # ---------------------------------------------------------------
-    # We expose:
-    # - full presentation code
-    # - 7-digit BNF prefix
-    # - SNOMED
-    # - display name
-    #
-    # The annotate(usage_count=...) gives us a rough popularity signal so
-    # the most common products can bubble up first.
     # ---------------------------------------------------------------
     return (
         qs.values(

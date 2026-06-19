@@ -11,4 +11,5 @@ urlpatterns = [
     path("api/health/", health),
     path("api/", include("dmd.urls")),  # <-- this connects your dmd app
     path("api/", include("nhs_odp.urls")),
+    path("api/profitability/", include("profitability.urls")),
 ]

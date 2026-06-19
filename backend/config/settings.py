@@ -26,6 +26,7 @@ INSTALLED_APPS = [
     "channels",
     "dmd",
     'nhs_odp',
+    "profitability",
 ]
 
 MIDDLEWARE = [

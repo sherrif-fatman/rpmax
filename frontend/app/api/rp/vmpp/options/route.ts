@@ -12,7 +12,7 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const qs = searchParams.toString(); // forwards q, limit, etc.
 
-  const url = `${base}/api/rp/vmpp/options/${qs ? `?${qs}` : ""}`;
+  const url = `${base}/api/rp/vmpp/options${qs ? `?${qs}` : ""}`;
   const res = await fetch(url, { cache: "no-store" });
   const text = await res.text();
 

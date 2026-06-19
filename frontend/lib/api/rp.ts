@@ -162,3 +162,21 @@ export async function fetchDtSeriesByVmpp(vppid: string, months = 25) {
   const data = (await res.json()) as DtSeriesResponse;
   return { ok: true as const, status: res.status, data };
 }
+
+/* =========================
+   search EPD product
+========================= */
+
+export async function searchEpdProduct(query: string) {
+  const res = await fetch(
+    `/api/epd/product-search?q=${encodeURIComponent(query)}&limit=1`
+  );
+
+  if (!res.ok) return null;
+
+  const data = await res.json();
+
+  if (!data.results || data.results.length === 0) return null;
+
+  return data.results[0];
+}

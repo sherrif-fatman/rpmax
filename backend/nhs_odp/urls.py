@@ -26,4 +26,7 @@ urlpatterns = [
 
     # Headline summary metrics for a filtered EPD slice
     path("epd/summary", EpdSummaryApiView.as_view(), name="epd-summary"),
+
+    # product trend data route
+    path("product-trend", ProductTrendApiView.as_view(), name="epd-product-trend"),
 ]

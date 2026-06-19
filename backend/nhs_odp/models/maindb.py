@@ -2,7 +2,7 @@ from django.db import models
 
 from .base import TimeStampedModel
 from .metadata import OdpDataset, OdpResource
-from .staging import OdpContractorImportBatch, OdpEpdAggregateImportBatch
+from .staging import OdpContractorImportBatch, OdpEpdAggregateImportBatch, BnfSnomedMappingImportBatch
 
 
 
@@ -27,84 +27,14 @@ class OdpRegion(TimeStampedModel):
 
 
 class OdpIntegratedCareBoard(TimeStampedModel):
-    name = models.CharField(max_length=255, unique=True)
+    code = models.CharField(max_length=20, unique=True, null=True, blank=True)
+    name = models.CharField(max_length=255, blank=True)
 
     class Meta:
         ordering = ["name"]
 
     def __str__(self):
-        return self.name
-
-#Deprecated delete when safe to do so
-# class OdpContractor(TimeStampedModel):
-#     ods_code = models.CharField(max_length=50, unique=True)
-#     name = models.CharField(max_length=255, blank=True)
-#     status_text = models.CharField(max_length=100, blank=True)
-
-#     contractor_type = models.ForeignKey(
-#         OdpContractorType,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="contractors",
-#     )
-#     region = models.ForeignKey(
-#         OdpRegion,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="contractors",
-#     )
-#     icb = models.ForeignKey(
-#         OdpIntegratedCareBoard,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="contractors",
-#     )
-
-#     address_line_1 = models.CharField(max_length=255, blank=True)
-#     address_line_2 = models.CharField(max_length=255, blank=True)
-#     address_line_3 = models.CharField(max_length=255, blank=True)
-#     city = models.CharField(max_length=100, blank=True)
-#     county = models.CharField(max_length=100, blank=True)
-#     postcode = models.CharField(max_length=20, blank=True)
-
-#     phone = models.CharField(max_length=50, blank=True)
-#     email = models.EmailField(blank=True)
-
-#     prescribing_group = models.CharField(max_length=255, blank=True)
-#     is_active = models.BooleanField(default=True)
-
-#     source_dataset = models.ForeignKey(
-#         OdpDataset,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="contractors",
-#     )
-#     source_resource = models.ForeignKey(
-#         OdpResource,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="contractors",
-#     )
-#     latest_import_batch = models.ForeignKey(
-#         OdpContractorImportBatch,
-#         on_delete=models.SET_NULL,
-#         null=True,
-#         blank=True,
-#         related_name="promoted_contractors",
-#     )
-
-#     raw_row = models.JSONField(default=dict, blank=True)
-
-#     class Meta:
-#         ordering = ["name", "ods_code"]
-
-#     def __str__(self):
-#         return f"{self.ods_code} - {self.name}"
+        return f"{self.code} - {self.name}"
 
 
 class OdpContractor(TimeStampedModel):
@@ -247,3 +177,26 @@ class OdpEpdFact(TimeStampedModel):
             f"{self.snapshot_month} | {self.postcode} | "
             f"{self.bnf_presentation_code} | {self.snomed_code}"
         )
+    
+# reference brifge to join snomed used in analytics to VPPID etc used in pricing
+
+class BnfSnomedMapping(TimeStampedModel):
+    bnf_code = models.CharField(max_length=50, blank=True, db_index=True)
+    snomed_code = models.CharField(max_length=50, blank=True, db_index=True)
+
+    product_level = models.CharField(max_length=32, blank=True)
+    vmp_id = models.CharField(max_length=64, blank=True, db_index=True)
+    amp_id = models.CharField(max_length=64, blank=True, db_index=True)
+    vmpp_id = models.CharField(max_length=64, blank=True, db_index=True)
+    ampp_id = models.CharField(max_length=64, blank=True, db_index=True)
+
+    bnf_description = models.TextField(blank=True)
+    dmd_entity_type = models.CharField(max_length=16, blank=True)
+
+    latest_import_batch = models.ForeignKey(
+        BnfSnomedMappingImportBatch,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="promoted_mappings",
+    )

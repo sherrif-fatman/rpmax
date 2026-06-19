@@ -316,3 +316,49 @@ class OdpEpdAggregateStagingRow(TimeStampedModel):
             f"{self.year_month} | {self.postcode} | "
             f"{self.bnf_presentation_code} | {self.snomed_code}"
         )
+    
+
+
+# tracks batches that are being imported for Snomed and VPPID etc
+
+class BnfSnomedMappingImportBatch(TimeStampedModel):
+    source_filename = models.CharField(max_length=255, blank=True)
+    source_month = models.DateField(null=True, blank=True)
+    imported_rows = models.PositiveIntegerField(default=0)
+    promoted_rows = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=32, default="pending")
+    notes = models.TextField(blank=True)
+
+    def __str__(self):
+        return f"{self.id} | {self.source_filename} | {self.status}"
+    
+
+# Staging table for pre-promotion checking to the main table
+
+class BnfSnomedMappingStagingRow(TimeStampedModel):
+    import_batch = models.ForeignKey(
+        BnfSnomedMappingImportBatch,
+        on_delete=models.CASCADE,
+        related_name="staging_rows",
+    )
+
+    bnf_code = models.CharField(max_length=50, blank=True)
+    snomed_code = models.CharField(max_length=50, blank=True)
+
+    product_level = models.CharField(max_length=32, blank=True)
+    vmp_id = models.CharField(max_length=64, blank=True)
+    amp_id = models.CharField(max_length=64, blank=True)
+    vmpp_id = models.CharField(max_length=64, blank=True)
+    ampp_id = models.CharField(max_length=64, blank=True)
+
+    bnf_description = models.TextField(blank=True)
+    source_row_number = models.PositiveIntegerField(default=0)
+    dmd_entity_type = models.CharField(max_length=16, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["bnf_code"]),
+            models.Index(fields=["snomed_code"]),
+            models.Index(fields=["vmpp_id"]),
+            models.Index(fields=["ampp_id"]),
+        ]
